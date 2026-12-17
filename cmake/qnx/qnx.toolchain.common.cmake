@@ -90,11 +90,7 @@ if(_find_index EQUAL -1 AND NOT "${CMAKE_INSTALL_PREFIX}" STREQUAL "${QNX_INSTAL
   list(PREPEND CMAKE_FIND_ROOT_PATH "${CMAKE_INSTALL_PREFIX}")
   list(PREPEND _pkg_config "${CMAKE_INSTALL_PREFIX}/lib/pkgconfig")
 endif()
-if(DEFINED ENV{PKG_CONFIG_PATH} AND NOT "$ENV{PKG_CONFIG_PATH}" STREQUAL "")
-  set(ENV{PKG_CONFIG_PATH} "$ENV{PKG_CONFIG_PATH}:${_pkg_config}")
-else()
-  set(ENV{PKG_CONFIG_PATH} "${_pkg_config}")
-endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../pkg-config.cmake")
 unset(_find_index)
 unset(_pkg_config)
 

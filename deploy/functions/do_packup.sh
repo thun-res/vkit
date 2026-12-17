@@ -12,29 +12,31 @@ fi\n\
 if [ -z \"\$LD_LIBRARY_PATH\" ] || [[ \$LD_LIBRARY_PATH != *\$VLINK_ROOT_DIR/lib* ]];then\n\
 \texport LD_LIBRARY_PATH=\$VLINK_ROOT_DIR/lib:\$LD_LIBRARY_PATH\n\
 fi\n\
-[ -e \$VLINK_ROOT_DIR/bin/vlink-info ] && export VKIT_VERSION=\$(\$VLINK_ROOT_DIR/bin/vlink-info -v)\n\
+[ -e \"\$VLINK_ROOT_DIR/bin/vlink-info\" ] && export VKIT_VERSION=\$(\"\$VLINK_ROOT_DIR/bin/vlink-info\" -v)\n\
 if [ -n \"\$BASH\" ];then\n\
-\t[ -e \$VLINK_ETC_DIR/vlink/vlink-completions.sh ] && . \$VLINK_ETC_DIR/vlink/vlink-completions.sh\n\
-\tif [ -d \$VKIT_CODE_COMPLETE_DIR ];then\n\
-\t\tfor code_script in \$VKIT_CODE_COMPLETE_DIR/*.sh;do\n\
-\t\t\t[ -f \$code_script ] && . \$code_script\n\
+\t[ -e \"\$VLINK_ETC_DIR/vlink/vlink-completions.sh\" ] && . \"\$VLINK_ETC_DIR/vlink/vlink-completions.sh\"\n\
+\tif [ -d \"\$VKIT_CODE_COMPLETE_DIR\" ];then\n\
+\t\tfor code_script in \"\$VKIT_CODE_COMPLETE_DIR\"/*.sh;do\n\
+\t\t\t[ -f \"\$code_script\" ] && . \"\$code_script\"\n\
 \t\tdone\n\
 \tfi\n\
 fi\n\
-[ -e \$VLINK_ETC_DIR/oem-runtime-setup.sh ] && . \$VLINK_ETC_DIR/oem-runtime-setup.sh\n\
+[ -e \"\$VLINK_ETC_DIR/oem-runtime-setup.sh\" ] && . \"\$VLINK_ETC_DIR/oem-runtime-setup.sh\"\n\
 export VLINK_TMP_DIR=\${VLINK_TMP_DIR:-\$VLINK_ROOT_DIR/data}\n\
 export VLINK_LOG_DIR=\${VLINK_LOG_DIR:-\$VLINK_ROOT_DIR/data/vlink-log}\n\
 export VLINK_LOCK_DIR=\${VLINK_LOCK_DIR:-\$VLINK_ROOT_DIR/data/vlink-lock}\n\
-[ -d \$VLINK_TMP_DIR ]  || mkdir -p \$VLINK_TMP_DIR\n\
-[ -d \$VLINK_LOG_DIR ]  || mkdir -p \$VLINK_LOG_DIR\n\
-[ -d \$VLINK_LOCK_DIR ] || mkdir -p \$VLINK_LOCK_DIR\n\
+mkdir -p \"\$VLINK_TMP_DIR\" \"\$VLINK_LOG_DIR\" \"\$VLINK_LOCK_DIR\" || return 1\n\
 if [ -z \"\$VLINK_SCHEMA_PLUGIN\" ];then\n\
-\tfor vmsgs_lib in \$VLINK_ROOT_DIR/lib/libvmsgs.*;do\n\
-\t\t[ -f \$vmsgs_lib ] && export VLINK_SCHEMA_PLUGIN=\$vmsgs_lib && break\n\
-\tdone\n\
+\tvmsgs_lib=\$(\n\
+\t\t[ -n \"\$ZSH_VERSION\" ] && setopt NULL_GLOB\n\
+\t\tfor lib in \"\$VLINK_ROOT_DIR\"/lib/libvmsgs.*; do\n\
+\t\t\tif [ -f \"\$lib\" ]; then printf '%s' \"\$lib\"; break; fi\n\
+\t\tdone\n\
+\t)\n\
+\t[ -n \"\$vmsgs_lib\" ] && export VLINK_SCHEMA_PLUGIN=\$vmsgs_lib\n\
 fi\n\
-[ -d \$VLINK_ETC_DIR/vmsgs/schemas ] && export VLINK_PROTO_DIR=\${VLINK_PROTO_DIR:-\$VLINK_ETC_DIR/vmsgs/schemas}\n\
-[ -n \"\$VLINK_PROTO_DIR\" ] && export VLINK_FBS_DIR=\$VLINK_PROTO_DIR\n\
+[ -d \"\$VLINK_ETC_DIR/vmsgs/schemas\" ] && export VLINK_PROTO_DIR=\${VLINK_PROTO_DIR:-\$VLINK_ETC_DIR/vmsgs/schemas}\n\
+if [ -n \"\$VLINK_PROTO_DIR\" ]; then export VLINK_FBS_DIR=\$VLINK_PROTO_DIR; fi\n\
 \n\
 "
 
@@ -66,8 +68,12 @@ echo -e \"\"\n\
 export VKIT_PLATFORM=\"$VKIT_PLATFORM\"\n\
 export VKIT_DEVICE=\"$VKIT_DEVICE\"\n\
 export VKIT_HOST_PLATFORM=\"\$(uname -s | tr '[:upper:]' '[:lower:]')-\$(uname -m | tr '[:upper:]' '[:lower:]')\"\n\
-export VKIT_ROOT_DIR=\$(cd \$(dirname \${BASH_SOURCE:-\$0}) && pwd)\n\
+VKIT_ROOT_DIR=\$(cd \"\$(dirname \"\${BASH_SOURCE:-\$0}\")\" && pwd) || return 1\n\
+export VKIT_ROOT_DIR\n\
 export VKIT_HOST_DIR=\$VKIT_ROOT_DIR/host/\$VKIT_HOST_PLATFORM\n\
+if [ \"\$VKIT_HOST_PLATFORM\" = darwin-arm64 ] && [ ! -d \"\$VKIT_HOST_DIR\" ]; then\n\
+\texport VKIT_HOST_DIR=\$VKIT_ROOT_DIR/host/darwin-aarch64\n\
+fi\n\
 export VKIT_PREBUILT_DIR=\$VKIT_ROOT_DIR/target\n\
 export VKIT_ETC_DIR=\$VKIT_PREBUILT_DIR/etc\n\
 export VKIT_CODE_COMPLETE_DIR=\$VKIT_ETC_DIR/vkit-completions\n\
@@ -79,8 +85,8 @@ if [ -z \"\$LD_LIBRARY_PATH\" ] || [[ \$LD_LIBRARY_PATH != *\$VKIT_HOST_DIR/lib*
 fi\n\
 export CMAKE_TOOLCHAIN_FILE=\$VKIT_ROOT_DIR/cmake/toolchain.cmake\n\
 if [ \"\$0\" != \"\$BASH_SOURCE\" ] && [ -n \"\$1\" ];then\n\
-\tif [ -f \$VKIT_ROOT_DIR/vkit-toolchains/\$1/\$1_setup.sh ];then\n\
-\t\t. \$VKIT_ROOT_DIR/vkit-toolchains/\$1/\$1_setup.sh\n\
+\tif [ -f \"\$VKIT_ROOT_DIR/vkit-toolchains/\$1/\$1_setup.sh\" ];then\n\
+\t\t. \"\$VKIT_ROOT_DIR/vkit-toolchains/\$1/\$1_setup.sh\"\n\
 \telif [ -f ~/vkit-toolchains/\$1/\$1_setup.sh ];then\n\
 \t\t. ~/vkit-toolchains/\$1/\$1_setup.sh\n\
 \telif [ -f /opt/vkit-toolchains/\$1/\$1_setup.sh ];then\n\
@@ -128,7 +134,8 @@ echo -e \"\"\n\
 export VKIT_PLATFORM=\"$VKIT_PLATFORM\"\n\
 export VKIT_DEVICE=\"$VKIT_DEVICE\"\n\
 if [ -n \"\$BASH_VERSION\" ] || [ -n \"\$ZSH_VERSION\" ];then\n\
-\texport VKIT_ROOT_DIR=\$(cd \$(dirname \${BASH_SOURCE:-\$0}) && pwd)\n\
+\tVKIT_ROOT_DIR=\$(cd \"\$(dirname \"\${BASH_SOURCE:-\$0}\")\" && pwd) || return 1\n\
+\texport VKIT_ROOT_DIR\n\
 elif [ -n \"\$KSH_VERSION\" ] && command -v pidin >/dev/null 2>&1;then\n\
 \texport VKIT_ROOT_DIR=\$(pidin -p \"\$\$\" fds | awk 'match(\$0, /\\/.*\\/vkit-runtime-setup[.]sh\$/) { root = substr(\$0, RSTART); sub(/\\/vkit-runtime-setup[.]sh\$/, \"\", root) } END { print root }')\n\
 \tif [ -z \"\$VKIT_ROOT_DIR\" ];then\n\
@@ -148,7 +155,7 @@ ${VKIT_COMMON_ENV_CONFIGSTR}\n\
 function do_packup_runtime() {
     echo -e "[ do_packup_runtime ]"
     if tar --version 2>&1 | grep -qi 'gnu'; then
-        tar -czf "$VKIT_ROOT_DIR/packup/vkit-${VKIT_DEVICE_PLATFORM}-runtime.tgz" -C "$VKIT_PACKUP_DIR/target" \
+        tar -czf "$1" -C "$VKIT_PACKUP_DIR/target" \
             --transform="flags=r;s|./|./vkit-${VKIT_DEVICE_PLATFORM}-runtime/|" \
             --exclude='include' \
             --exclude='share' \
@@ -175,8 +182,8 @@ function do_packup_runtime() {
             --exclude-from="$SHELL_DIR/vkit.ignore" \
             ./
     else
-        tar -czf "$VKIT_ROOT_DIR/packup/vkit-${VKIT_DEVICE_PLATFORM}-runtime.tgz" -C "$VKIT_PACKUP_DIR/target" \
-            -s "|^./|./vkit-${VKIT_DEVICE_PLATFORM}-runtime/|" \
+        tar -czf "$1" -C "$VKIT_PACKUP_DIR/target" \
+            -s "|^./|./vkit-${VKIT_DEVICE_PLATFORM}-runtime/|S" \
             --exclude='include' \
             --exclude='share' \
             --exclude='ssl' \
@@ -207,15 +214,29 @@ function do_packup_runtime() {
 function do_packup_sdk() {
     echo -e "[ do_packup_sdk ]"
     if tar --version 2>&1 | grep -qi 'gnu'; then
-        tar -czf "$VKIT_ROOT_DIR/packup/vkit-${VKIT_DEVICE_PLATFORM}-sdk.tgz" -C "$VKIT_PACKUP_DIR" \
+        tar -czf "$1" -C "$VKIT_PACKUP_DIR" \
             --transform="flags=r;s|./|./vkit-${VKIT_DEVICE_PLATFORM}-sdk/|" \
             ./
     else
-        tar -czf "$VKIT_ROOT_DIR/packup/vkit-${VKIT_DEVICE_PLATFORM}-sdk.tgz" -C "$VKIT_PACKUP_DIR" \
-            -s "|^./|./vkit-${VKIT_DEVICE_PLATFORM}-sdk/|" \
+        tar -czf "$1" -C "$VKIT_PACKUP_DIR" \
+            -s "|^./|./vkit-${VKIT_DEVICE_PLATFORM}-sdk/|S" \
             ./
     fi
 }
+
+function _pack_archive() (
+    local name="vkit-${VKIT_DEVICE_PLATFORM}-$1.tgz"
+    local dest="$VKIT_ROOT_DIR/packup/$name"
+    local staging
+    if [ -d "$dest" ]; then
+        echo "Cannot write package over directory: $dest" >&2
+        return 1
+    fi
+    staging=$(mktemp -d "$VKIT_ROOT_DIR/packup/.vkit-XXXXXXXX") || return 1
+    trap 'rm -rf "$staging"' EXIT
+    "do_packup_$1" "$staging/$name"
+    mv -f "$staging/$name" "$dest"
+)
 
 function do_packup() {
     mkdir -p "$VKIT_PACKUP_DIR/cmake"
@@ -224,7 +245,7 @@ function do_packup() {
     if command -v rsync &> /dev/null; then
         [ -d "$VKIT_ROOT_DIR/cmake" ] && rsync -a --delete "$VKIT_ROOT_DIR/cmake/" "$VKIT_PACKUP_DIR/cmake/"
         [ -d "$VKIT_ROOT_DIR/tools" ] && rsync -a --delete "$VKIT_ROOT_DIR/tools/" "$VKIT_PACKUP_DIR/host/"
-        [ -d "$VKIT_PREBUILT_DIR" ] && rsync -a --delete "$VKIT_PREBUILT_DIR/" "$VKIT_PACKUP_DIR/target/"
+        [ -d "$VKIT_PREBUILT_DIR" ] && rsync -ac --delete "$VKIT_PREBUILT_DIR/" "$VKIT_PACKUP_DIR/target/"
     else
         rm -rf "$VKIT_PACKUP_DIR/cmake"/*
         [ -d "$VKIT_ROOT_DIR/cmake" ] && [ -n "$(ls -A "$VKIT_ROOT_DIR/cmake" 2>/dev/null)" ] && cp -rf "$VKIT_ROOT_DIR/cmake"/* "$VKIT_PACKUP_DIR/cmake/"
@@ -234,13 +255,14 @@ function do_packup() {
         [ -d "$VKIT_PREBUILT_DIR" ] && [ -n "$(ls -A "$VKIT_PREBUILT_DIR" 2>/dev/null)" ] && cp -rf "$VKIT_PREBUILT_DIR"/* "$VKIT_PACKUP_DIR/target/"
     fi
     rm -rf "$VKIT_PACKUP_DIR"/target/lib/engines-*
-    echo -e "$VKIT_SDK_ENV_CONFIGSTR" > "$VKIT_PACKUP_DIR/vkit-sdk-setup.sh" && chmod +x "$VKIT_PACKUP_DIR/vkit-sdk-setup.sh"
-    echo -e "$VKIT_RUNTIME_ENV_CONFIGSTR" > "$VKIT_PACKUP_DIR/target/vkit-runtime-setup.sh" && chmod +x "$VKIT_PACKUP_DIR/target/vkit-runtime-setup.sh"
+    echo -e "$VKIT_SDK_ENV_CONFIGSTR" > "$VKIT_PACKUP_DIR/vkit-sdk-setup.sh"
+    echo -e "$VKIT_RUNTIME_ENV_CONFIGSTR" > "$VKIT_PACKUP_DIR/target/vkit-runtime-setup.sh"
+    chmod +x "$VKIT_PACKUP_DIR/vkit-sdk-setup.sh" "$VKIT_PACKUP_DIR/target/vkit-runtime-setup.sh"
     mkdir -p "$VKIT_PACKUP_DIR/target/data"
     if [ "$VKIT_PACKUP_RUNTIME" = "1" ]; then
-        do_packup_runtime
+        _pack_archive runtime
     fi
     if [ "$VKIT_PACKUP_SDK" = "1" ]; then
-        do_packup_sdk
+        _pack_archive sdk
     fi
 }

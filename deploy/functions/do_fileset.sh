@@ -3,7 +3,7 @@
 function do_fileset() {
     local BUILD_FILE="$VKIT_PREBUILT_DIR/qnx-vkit.build"
     local FILESET_IGNORE_FILE="$SHELL_DIR/vkit.ignore"
-    local FILESET_ROOT="../vkit/prebuilt/$VKIT_PLATFORM"
+    local FILESET_ROOT="../vkit/prebuilt/${VKIT_DEVICE_PLATFORM:-$VKIT_PLATFORM}"
     local FILESET_LIB_NAME=lib64
 
     if [ "$VKIT_PLATFORM" != "qnx-aarch64" ] && [ "$VKIT_PLATFORM" != "qnx-x86_64" ]; then
@@ -16,7 +16,7 @@ function do_fileset() {
         ([ -z "$_line" ] || [[ "$_line" == \#* ]]) && continue
         _ignore_list="$_ignore_list$_line "
     done < "$FILESET_IGNORE_FILE"
-    while IFS= read -r _path; do
+    find "$VKIT_PREBUILT_DIR" -type f | while IFS= read -r _path; do
         local _target_name="${_path:${#VKIT_PREBUILT_DIR}+1}"
         local _sys_name="${_target_name/"lib/"/"$FILESET_LIB_NAME/"}"
         local _ignore=0
@@ -56,9 +56,9 @@ function do_fileset() {
         fi
         echo "$_str"
         echo "$_str" >> "$BUILD_FILE"
-    done < <(find "$VKIT_PREBUILT_DIR" -type f)
+    done
     echo -e "" >> "$BUILD_FILE"
-    while IFS= read -r _path; do
+    find "$VKIT_PREBUILT_DIR" -type l | while IFS= read -r _path; do
         local _target_name="${_path:${#VKIT_PREBUILT_DIR}+1}"
         local _sys_name="${_target_name/"lib/"/"$FILESET_LIB_NAME/"}"
         local _ignore=0
@@ -78,7 +78,7 @@ function do_fileset() {
         local _str="[type=link]$_sys_name = $(readlink "$_path")"
         echo "$_str"
         echo "$_str" >> "$BUILD_FILE"
-    done < <(find "$VKIT_PREBUILT_DIR" -type l)
+    done
     unset _ignore_str
     unset _path
 }

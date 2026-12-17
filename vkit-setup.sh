@@ -75,6 +75,9 @@ if [ -z "$VKIT_PLATFORM_CONFIG_DIR" ]; then
 fi
 
 export VKIT_HOST_TOOL_DIR="$VKIT_ROOT_DIR/tools/$VKIT_HOST_PLATFORM"
+if [ "$VKIT_HOST_PLATFORM" = darwin-arm64 ] && [ ! -d "$VKIT_HOST_TOOL_DIR" ]; then
+    export VKIT_HOST_TOOL_DIR="$VKIT_ROOT_DIR/tools/darwin-aarch64"
+fi
 export VKIT_BUILD_DIR="$VKIT_ROOT_DIR/build/$VKIT_DEVICE_PLATFORM"
 export VKIT_PREBUILT_DIR="$VKIT_ROOT_DIR/prebuilt/$VKIT_DEVICE_PLATFORM"
 export VKIT_PREBUILT_PRIVATE_DIR="$VKIT_ROOT_DIR/prebuilt-private/$VKIT_DEVICE_PLATFORM"
@@ -501,19 +504,39 @@ function _mm_status_filter() {
 }
 
 function _mm_cmake_project() {
-    if [ ! -f "$VKIT_BUILD_DIR/$_project/CMakeCache.txt" ]; then
-        cmake -S "$_project_dir" -B "$VKIT_BUILD_DIR/$_project" -DCMAKE_TOOLCHAIN_FILE="$VKIT_ROOT_DIR/cmake/toolchain.cmake" "$@" || return $?
+    local _dir="$VKIT_BUILD_DIR/$_project"
+    local _options=() _config=()
+    while [ $# -gt 0 ]; do
+        case "$1" in --target|--target=*|--) break ;; esac
+        _options+=("$1")
+        shift
+    done
+    if [ ! -f "$_dir/CMakeCache.txt" ] || [ ! -f "$_dir/cmake_install.cmake" ] ||
+       { [ ! -f "$_dir/build.ninja" ] && [ ! -f "$_dir/Makefile" ] &&
+         grep -Eq '^CMAKE_GENERATOR:INTERNAL=(Ninja|.*Makefiles)' "$_dir/CMakeCache.txt"; } ||
+       [[ ${#_options[@]} -gt 0 && ( -z "$__cache_mm_dir" || -n "$_batch_option" || ! -f "$_dir/install_manifest.txt" ) ]] ||
+       [ -n "$_mm_tidy" ] || grep -q '^VKIT_CLANG_TIDY:' "$_dir/CMakeCache.txt"; then
+        [ -n "$_mm_tidy" ] && _options+=("-DVKIT_CLANG_TIDY=$_mm_tidy")
+        cmake -S "$_project_dir" -B "$_dir" -DCMAKE_TOOLCHAIN_FILE="$VKIT_ROOT_DIR/cmake/toolchain.cmake" -UVKIT_CLANG_TIDY "${_options[@]}" || return $?
     fi
-    cmake --build "$VKIT_BUILD_DIR/$_project" -j"$VKIT_BUILD_CPU_CORE" || return $?
-    if [ "$VKIT_STRIP" = "1" ]; then
-        cmake --install "$VKIT_BUILD_DIR/$_project" --strip >/dev/null
-    else
-        cmake --install "$VKIT_BUILD_DIR/$_project" >/dev/null
+    local _types _type
+    _types=$(sed -n 's/^CMAKE_CONFIGURATION_TYPES:[^=]*=//p' "$_dir/CMakeCache.txt")
+    if [ -n "$_types" ]; then
+        _type=$(sed -n 's/^CMAKE_BUILD_TYPE:[^=]*=//p' "$_dir/CMakeCache.txt")
+        [ -z "$_type" ] && _type="$_layer_type"
+        [ -z "$_type" ] && [ "$VKIT_DEBUG" = 1 ] && _type=Debug
+        [[ -z "$_type" && "$_types" != *";"* ]] && _type="$_types"
+        _config=(--config "${_type:-Release}")
     fi
+    cmake --build "$_dir" -j"$VKIT_BUILD_CPU_CORE" "${_config[@]}" "$@" || return $?
+    [ $# -gt 0 ] && return 0
+    [ "$VKIT_STRIP" = 1 ] && set -- --strip
+    cmake --install "$_dir" "${_config[@]}" "$@" >/dev/null
 }
 
 function _mm_shell_project() {
     mkdir -p "$VKIT_BUILD_DIR/$_project" && cp -rf "$_project_dir"/* "$VKIT_BUILD_DIR/$_project/" || return $?
+    [ -n "$_mm_tidy" ] && set -- "$@" "-DCMAKE_CXX_CLANG_TIDY=$_mm_tidy"
     "$VKIT_BUILD_DIR/$_project/build.sh" "$@"
 }
 
@@ -566,31 +589,22 @@ function mm() {
     elif [ -f "$_project_dir/Makefile" ]; then
         _build_type=2 # Makefile
         [ "$_project_dir" = "$VKIT_ROOT_DIR" ] && echo -e "\033[1;31m$_mm_ico_fail Error: Can not mm project [$_project_dir]!\033[0m" && return 1
-    elif [ -n "$__cache_mm_dir" ] && [ -z "$(ls -A "$_project_dir")" ]; then
-        echo -e "\033[1;33m$_mm_ico_warn [$_project] Skipped\033[0m"
-        return 0
     else
         echo -e "\033[1;31m$_mm_ico_fail Error: Can not mm project [$_project_dir]!\033[0m" && return 1
     fi
-    if [ "$1" = "clean" ]; then
-        if [ -d "$VKIT_BUILD_DIR/$_project" ]; then
-            echo -e "\033[1;32m$_mm_ico_ok [$_project] Cleaned...\033[0m"
-            if [ $_build_type -eq 2 ]; then
-                make -C "$_project_dir" clean
-            fi
-            rm -rf "$VKIT_BUILD_DIR/$_project"
+    if [ "$1" = "clean" ] || [ "$1" = "dclean" ]; then
+        if [ $_build_type -eq 2 ]; then
+            make -C "$_project_dir" clean || return $?
         fi
-        return 0
-    elif [ "$1" = "dclean" ]; then
         if [ -d "$VKIT_BUILD_DIR/$_project" ]; then
-            echo -e "\033[1;32m$_mm_ico_ok [$_project] Cleaned...\033[0m"
-            if [ $_build_type -eq 0 ]; then
-                cmake --build "$VKIT_BUILD_DIR/$_project" --target __uninstall
-            elif [ $_build_type -eq 2 ]; then
-                make -C "$_project_dir" clean
+            if [ "$1" = "dclean" ] && [ $_build_type -eq 0 ] && [ -f "$VKIT_BUILD_DIR/$_project/install_manifest.txt" ]; then
+                cmake --build "$VKIT_BUILD_DIR/$_project" --target __uninstall || return $?
             fi
-            rm -rf "$VKIT_BUILD_DIR/$_project"
+            rm -rf "$VKIT_BUILD_DIR/$_project" || return $?
+        elif [ $_build_type -ne 2 ]; then
+            return 0
         fi
+        echo -e "\033[1;32m$_mm_ico_ok [$_project] Cleaned...\033[0m"
         return 0
     else
         local _mm_ret=0
@@ -599,19 +613,7 @@ function mm() {
         _mm_sbar_begin && _mm_own=1
         echo -e "\n\033[1;34m$_mm_ico_run [$_project] Building...\033[0m"
         if [ $_build_type -eq 0 ]; then
-            local _has_target=0
-            local _a
-            for _a in "$@"; do
-                if [ "$_a" = "--target" ] || [[ "$_a" == "--target="* ]]; then
-                    _has_target=1
-                    break
-                fi
-            done
-            if [ $_has_target -eq 1 ]; then
-                _mm_run cmake --build "$VKIT_BUILD_DIR/$_project" -j"$VKIT_BUILD_CPU_CORE" "$@"
-            else
-                _mm_run _mm_cmake_project "$@"
-            fi
+            _mm_run _mm_cmake_project "$@"
         elif [ $_build_type -eq 1 ]; then
             _mm_run _mm_shell_project "$@"
         elif [ $_build_type -eq 2 ]; then
@@ -629,11 +631,19 @@ function mm() {
     fi
 }
 
+function _mm_cfg_path() {
+    if [ ! -f "$1" ] && [ -n "$VKIT_DEVICE" ]; then
+        printf '%s\n' "$VKIT_ROOT_DIR/config/$VKIT_PLATFORM/${1##*/}"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
 function _mm_for_cfg() {
-    local _path="$1"
-    local _arg="${2-}"
-    [ $# -ge 1 ] && shift
-    [ $# -ge 1 ] && shift
+    local _path="$(_mm_cfg_path "$1")"
+    shift
+    local _batch_option="$1" _clean=0
+    [[ "$1" == clean || "$1" == dclean ]] && _clean=1
     local _reval=0
     [ ! -f "$_path" ] && echo -e "\033[1;31m$_mm_ico_fail Error: Path [$_path] not exists!\033[0m" && return 1
     local lines=()
@@ -643,33 +653,39 @@ function _mm_for_cfg() {
         lines+=("$_line")
     done < "$_path"
     local _total=${#lines[@]}
-    local _idx=0
+    local _idx=0 _finished=0
     local _t0="$(_mm_time_now)"
     local __mm_status_total_t0="${__mm_status_total_t0:-$_t0}"
     local _mm_own=""
-    [ "$_arg" != "clean" ] && _mm_sbar_begin && _mm_own=1
+    [ $_clean -eq 0 ] && _mm_sbar_begin && _mm_own=1
     for _line in "${lines[@]}"; do
         _idx=$((_idx + 1))
-        local _project=$(echo "$_line" | cut -d ";" -f 1)
-        local _cfg_arg=$(echo "$_line" | cut -d ";" -f 2)
+        local _project="${_line%%;*}"
+        _project="${_project%"${_project##*[![:space:]]}"}"
+        local _cfg_arg=""
+        [[ "$_line" == *";"* ]] && _cfg_arg="${_line#*;}"
         local __cache_mm_project="$_project"
         local __cache_mm_dir="$VKIT_ROOT_DIR/$_project"
         local __mm_status_progress="$_idx/$_total"
         [ -z "$_project" ] && echo -e "\033[1;33m$_mm_ico_warn Warning: Split line [$_line] failed!\033[0m" && continue
-        [ ! -d "$__cache_mm_dir" ] && echo -e "\033[1;33m$_mm_ico_warn [$_project] Skipped\033[0m" && continue
-        if [ "$_arg" = "clean" ]; then
-            mm clean
-        elif [ -n "$_arg" ]; then
-            mm $(echo "${_cfg_arg}") "$_arg" "$@"
+        if [ ! -d "$__cache_mm_dir" ] || [ -z "$(ls -A "$__cache_mm_dir")" ]; then
+            echo -e "\033[1;33m$_mm_ico_warn [$_project] Skipped\033[0m"
+            continue
+        fi
+        if [ $_clean -eq 1 ]; then
+            mm "$1"
         else
+            [ -n "$_layer_type" ] && _cfg_arg="$_cfg_arg -DCMAKE_BUILD_TYPE=$_layer_type"
             mm $(echo "${_cfg_arg}") "$@"
         fi
         [ $? -ne 0 ] && _reval=1 && break
+        _finished=$((_finished + 1))
     done
+    [ -n "$_mm_total_finished" ] && _mm_total_finished=$((_mm_total_finished + _finished))
     [ -n "$_mm_own" ] && _mm_sbar_end
-    if [ "$_arg" != "clean" ] && [ $_total -gt 0 ]; then
+    if [ $_clean -eq 0 ] && [ $_total -gt 0 ]; then
         if [ $_reval -eq 0 ]; then
-            echo -e "\033[1;32m$_mm_ico_ok Summary: $_total projects finished [$(_mm_time_elapsed "$_t0")]\033[0m\n"
+            echo -e "\033[1;32m$_mm_ico_ok Summary: $_finished projects finished, $((_total - _finished)) skipped [$(_mm_time_elapsed "$_t0")]\033[0m\n"
         else
             echo -e "\033[1;33m$_mm_ico_warn Summary: stopped at [$(_mm_time_elapsed "$_t0")] [$_idx/$_total]\033[0m\n"
         fi
@@ -678,7 +694,7 @@ function _mm_for_cfg() {
 }
 
 function _mmm_get_cfg() {
-    local _path="$1"
+    local _path="$(_mm_cfg_path "$1")"
     local _pwd="$2"
     [ ! -f "$_path" ] && echo -e "\033[1;31m$_mm_ico_fail Error: Path [$_path] not exists!\033[0m" && return 1
     local lines=()
@@ -688,8 +704,10 @@ function _mmm_get_cfg() {
         lines+=("$_line")
     done < "$_path"
     for _line in "${lines[@]}"; do
-        local _project=$(echo "$_line" | cut -d ";" -f 1)
-        local _cfg_arg=$(echo "$_line" | cut -d ";" -f 2)
+        local _project="${_line%%;*}"
+        _project="${_project%"${_project##*[![:space:]]}"}"
+        local _cfg_arg=""
+        [[ "$_line" == *";"* ]] && _cfg_arg="${_line#*;}"
         local __cache_mm_project="$_project"
         local __cache_mm_dir="$VKIT_ROOT_DIR/$_project"
         [ -z "$_project" ]  && continue
@@ -737,36 +755,31 @@ function mm_vendor() {
 }
 
 function mm_middleware() {
-    if [ "$1" != "clean" ] && [ "${VKIT_MIDDLEWARE_RELWITHDEBINFO}" = "1" ]; then
-        _mm_for_cfg "$VKIT_PLATFORM_CONFIG_DIR/middleware.cfg" "$@" -DCMAKE_BUILD_TYPE="RelWithDebInfo"
-    else
-        _mm_for_cfg "$VKIT_PLATFORM_CONFIG_DIR/middleware.cfg" "$@"
-    fi
+    local _layer_type=""
+    [ "$VKIT_MIDDLEWARE_RELWITHDEBINFO" = 1 ] && _layer_type=RelWithDebInfo
+    _mm_for_cfg "$VKIT_PLATFORM_CONFIG_DIR/middleware.cfg" "$@"
 }
 
 function mm_app() {
-    if [ "$1" != "clean" ] && [ "${VKIT_APP_RELWITHDEBINFO}" = "1" ]; then
-        _mm_for_cfg "$VKIT_PLATFORM_CONFIG_DIR/app.cfg" "$@" -DCMAKE_BUILD_TYPE="RelWithDebInfo"
-    else
-        _mm_for_cfg "$VKIT_PLATFORM_CONFIG_DIR/app.cfg" "$@"
-    fi
+    local _layer_type=""
+    [ "$VKIT_APP_RELWITHDEBINFO" = 1 ] && _layer_type=RelWithDebInfo
+    _mm_for_cfg "$VKIT_PLATFORM_CONFIG_DIR/app.cfg" "$@"
 }
 
 function mm_all() {
-    local _has_component=0
+    local _mm_total_finished=0
     local _reval=0
     local _c
     local __mm_status_total_t0="$(_mm_time_now)"
     local _mm_own=""
-    [ "$1" != "clean" ] && _mm_sbar_begin && _mm_own=1
+    [[ "$1" != clean && "$1" != dclean ]] && _mm_sbar_begin && _mm_own=1
     for _c in thirdparty vendor middleware app; do
-        [ -f "$VKIT_PLATFORM_CONFIG_DIR/$_c.cfg" ] || continue
-        _has_component=1
+        [ -f "$(_mm_cfg_path "$VKIT_PLATFORM_CONFIG_DIR/$_c.cfg")" ] || continue
         mm_$_c "$@"
         [ $? -ne 0 ] && _reval=1 && break
     done
     [ -n "$_mm_own" ] && _mm_sbar_end
-    if [ $_has_component -eq 0 ]; then
+    if [[ "$1" != clean && "$1" != dclean ]] && [ $_reval -eq 0 ] && [ $_mm_total_finished -eq 0 ]; then
         echo -e "\033[1;31m$_mm_ico_fail Error: Can not find any project to build!\033[0m" && return 1
     fi
     return $_reval
@@ -777,8 +790,8 @@ function mmm() {
     local __cache_mmm_cfg=
     _mmm_ll_cfg "$_project_dir"
     [ $? -ne 0 ] && echo -e "\033[1;31m$_mm_ico_fail Error: Can not mmm project [$_project_dir]!\033[0m" && return 1
-    if [ "$1" = "clean" ]; then
-        mm clean
+    if [[ "$1" == clean || "$1" == dclean ]]; then
+        mm "$1"
     else
         mm $(echo $__cache_mmm_cfg) "$@"
     fi
@@ -787,19 +800,21 @@ function mmm() {
 }
 
 function mmc() {
+    local _mm_tidy=clang-tidy
     if [ "$1" = "fix" ]; then
-        mm "${@:2}" -DCMAKE_CXX_CLANG_TIDY="clang-tidy;-fix;-fix-errors"
-    else
-        mm "$@" -DCMAKE_CXX_CLANG_TIDY="clang-tidy"
+        _mm_tidy="clang-tidy;-fix;-fix-errors"
+        shift
     fi
+    mm "$@"
 }
 
 function mmmc() {
+    local _mm_tidy=clang-tidy
     if [ "$1" = "fix" ]; then
-        mmm "${@:2}" -DCMAKE_CXX_CLANG_TIDY="clang-tidy;-fix;-fix-errors"
-    else
-        mmm "$@" -DCMAKE_CXX_CLANG_TIDY="clang-tidy"
+        _mm_tidy="clang-tidy;-fix;-fix-errors"
+        shift
     fi
+    mmm "$@"
 }
 
 function llcfg() {
@@ -817,7 +832,9 @@ function rdb() {
         ntoaarch64-gdb -ex "set solib-search-path $VKIT_PREBUILT_DIR/lib" "$@"
     elif [ "$VKIT_PLATFORM" = "qnx-x86_64" ]; then
         ntox86_64-gdb -ex "set solib-search-path $VKIT_PREBUILT_DIR/lib" "$@"
-    elif [ "$VKIT_PLATFORM" != "linux-aarch64" ] && [ "$VKIT_PLATFORM" != "linux-x86_64" ]; then
+    elif [ "$VKIT_PLATFORM" = linux-aarch64 ] && [ -n "$CROSS_COMPILE_PREFIX" ] && command -v "${CROSS_COMPILE_PREFIX}gdb" >/dev/null; then
+        "${CROSS_COMPILE_PREFIX}gdb" -ex "set solib-search-path $VKIT_PREBUILT_DIR/lib" "$@"
+    else
         gdb -ex "set solib-search-path $VKIT_PREBUILT_DIR/lib" "$@"
     fi
 }
@@ -915,6 +932,7 @@ if [ "$1" = "import" ]; then
         exit 1
     fi
     echo -e "Please wait..."
+    set -e
     _import_repo "$VKIT_ROOT_DIR/repos/$2/setup.repos"
     _import_repo "$VKIT_ROOT_DIR/repos/$2/prebuilt.repos" --shallow
     _import_repo "$VKIT_ROOT_DIR/repos/$2/thirdparty.repos" --shallow
@@ -935,6 +953,7 @@ elif [ "$1" = "import_dev" ]; then
         exit 1
     fi
     echo -e "Please wait..."
+    set -e
     _import_repo "$VKIT_ROOT_DIR/repos/dev/setup.repos"
     _import_repo "$VKIT_ROOT_DIR/repos/dev/prebuilt.repos" --shallow
     _import_repo "$VKIT_ROOT_DIR/repos/dev/thirdparty.repos" --shallow
@@ -955,6 +974,7 @@ elif [ "$1" = "import_full" ]; then
         exit 1
     fi
     echo -e "Please wait..."
+    set -e
     _import_repo "$VKIT_ROOT_DIR/repos/full/setup.repos"
     _import_repo "$VKIT_ROOT_DIR/repos/full/prebuilt.repos" --shallow
     _import_repo "$VKIT_ROOT_DIR/repos/full/thirdparty.repos" --shallow
@@ -979,9 +999,16 @@ elif [ "$1" = "pull" ]; then
     [ -d "$VKIT_ROOT_DIR/vendor" ] && _pull_list+=("$VKIT_ROOT_DIR/vendor")
     [ -d "$VKIT_ROOT_DIR/middleware" ] && _pull_list+=("$VKIT_ROOT_DIR/middleware")
     [ -d "$VKIT_ROOT_DIR/app" ] && _pull_list+=("$VKIT_ROOT_DIR/app")
-    "$VKIT_VCS_TOOL" pull "${_pull_list[@]}" --workers "$VKIT_BUILD_CPU_CORE"
-    unset _pull_list
-    exit 0
+    if [ "$VKIT_VCS_TOOL" = ripvcs ]; then
+        set -o pipefail
+        ripvcs pull "${_pull_list[@]}" --workers "$VKIT_BUILD_CPU_CORE" | awk '
+            { print; fflush() }
+            /^(\033\[[0-9;]*m)*Failed to pull Git repository .*\. Error: / { failed=1 }
+            END { exit failed+0 }'
+    else
+        "$VKIT_VCS_TOOL" pull "${_pull_list[@]}" --workers "$VKIT_BUILD_CPU_CORE"
+    fi
+    exit $?
 elif [ "$1" = "install" ]; then
     mm_all
     exit $?

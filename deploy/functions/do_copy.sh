@@ -13,15 +13,19 @@ function _ndk_host_tag() {
     esac
 }
 
+function _copy_overlay() {
+    [ -d "$1" ] || return 0
+    local _files=("$1"/*)
+    if [ -e "${_files[0]}" ] || [ -L "${_files[0]}" ]; then
+        cp -rf "${_files[@]}" "$2/"
+    fi
+}
+
 function do_copy() {
     echo -e "[ do_copy ]"
     mkdir -p "$VKIT_PREBUILT_DIR"/{bin,lib,etc}
-    if [ -n "$VKIT_PLATFORM_DEPLOY_DIR" ] && [ -d "$VKIT_PLATFORM_DEPLOY_DIR" ]; then
-        cp -rf "$VKIT_PLATFORM_DEPLOY_DIR"/* "$VKIT_PREBUILT_DIR/"
-    fi
-    if [ -n "$VKIT_SETUP_DIR" ] && [ -d "$VKIT_SETUP_DIR" ]; then
-        cp -rf "$VKIT_SETUP_DIR"/* "$VKIT_PREBUILT_DIR/etc/"
-    fi
+    _copy_overlay "$VKIT_PLATFORM_DEPLOY_DIR" "$VKIT_PREBUILT_DIR"
+    _copy_overlay "$VKIT_SETUP_DIR" "$VKIT_PREBUILT_DIR/etc"
     if [ "$VKIT_PLATFORM" = "qnx-aarch64" ]; then
         cp -rf "$QNX_TARGET"/aarch64le/usr/lib/libsqlite3.so* "$VKIT_PREBUILT_DIR/lib/"
         cp -rf "$QNX_TARGET"/aarch64le/usr/lib/libicui18n.so* "$VKIT_PREBUILT_DIR/lib/"
@@ -43,7 +47,8 @@ function do_copy() {
         cp -rf "$ANDROID_NDK/toolchains/llvm/prebuilt/$_ndk_host/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so" \
             "$VKIT_PREBUILT_DIR/lib/"
     fi
-    [ -f "$VKIT_PREBUILT_PRIVATE_DIR/bin/iox-roudi" ] && cp -rf "$VKIT_PREBUILT_PRIVATE_DIR/bin/iox-roudi" "$VKIT_PREBUILT_DIR/bin/"
-    [ -f "$VKIT_PREBUILT_PRIVATE_DIR/bin/iox-introspection-client" ] && cp -rf "$VKIT_PREBUILT_PRIVATE_DIR/bin/iox-introspection-client" "$VKIT_PREBUILT_DIR/bin/"
-    [ -L "$VKIT_PREBUILT_PRIVATE_DIR/bin/fast-discovery-server" ] && cp -rf "$VKIT_PREBUILT_PRIVATE_DIR"/bin/fast-discovery-server-* "$VKIT_PREBUILT_DIR/bin/fast-discovery-server"
+    [ -f "$VKIT_PREBUILT_PRIVATE_DIR/bin/iox-roudi" ] && cp -fL "$VKIT_PREBUILT_PRIVATE_DIR/bin/iox-roudi" "$VKIT_PREBUILT_DIR/bin/"
+    [ -f "$VKIT_PREBUILT_PRIVATE_DIR/bin/iox-introspection-client" ] && cp -fL "$VKIT_PREBUILT_PRIVATE_DIR/bin/iox-introspection-client" "$VKIT_PREBUILT_DIR/bin/"
+    [ -f "$VKIT_PREBUILT_PRIVATE_DIR/bin/fast-discovery-server" ] && cp -fL "$VKIT_PREBUILT_PRIVATE_DIR/bin/fast-discovery-server" "$VKIT_PREBUILT_DIR/bin/"
+    return 0
 }

@@ -13,7 +13,7 @@ else
 endif
 
 ifeq ($(VKIT_SHELL_TYPE),cmd)
-    VKIT_SETUP_SCRIPT:= vkit-setup.bat
+    VKIT_SETUP_SCRIPT:= win32-vkit-setup.bat
 else
     VKIT_ROOT_DIR:=$(dir $(abspath $(lastword $(MAKEFILE_LIST))))
     VKIT_ROOT_DIR:=$(patsubst %/,%,$(VKIT_ROOT_DIR))
@@ -59,7 +59,8 @@ deploy:
 deploy_sdk:
 	@$(VKIT_SETUP_SCRIPT) deploy_sdk
 
-%:
-	@:
+ifeq ($(firstword $(MAKECMDGOALS)),import)
+.PHONY: $(word 2, $(MAKECMDGOALS))
+endif
 
 .PHONY: all import import_dev import_full pull install clean rclean dclean aclean deploy deploy_sdk
