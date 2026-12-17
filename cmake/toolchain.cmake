@@ -64,6 +64,9 @@ if(NOT "$ENV{VKIT_PREBUILT_PRIVATE_DIR}" STREQUAL "")
     string(REPLACE "\\" "/" VKIT_INSTALL_PRIVATE_PREFIX "${VKIT_INSTALL_PRIVATE_PREFIX}")
   endif()
   set(_pkg_config "${VKIT_INSTALL_PRIVATE_PREFIX}/lib/pkgconfig")
+  if("${CMAKE_INSTALL_PREFIX}" STREQUAL "${VKIT_INSTALL_PRIVATE_PREFIX}")
+    set(CMAKE_INSTALL_PREFIX "$ENV{VKIT_PREBUILT_DIR}" CACHE PATH "Install path" FORCE)
+  endif()
 endif()
 
 # set cmake-toolchains
