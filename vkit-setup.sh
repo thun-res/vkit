@@ -332,7 +332,7 @@ function _mm_status_draw() {
     [ "$_status|$_r" = "$_mm_status_last" ] && return 0
     _mm_status_last="$_status|$_r"
     if [ $_pinned -eq 1 ]; then
-        printf '\0337\033[%d;1H\033[1;97;48;5;39m%s\033[38;5;250m%*s\033[0m\0338' "$_rows" "$_status" $((_cols - ${#_status})) "$_r"
+        printf '\0337\033[?7l\033[%d;1H\033[1;97;48;5;39m%s\033[K\033[38;5;250m\033[%dG%s\033[0m\033[?7h\0338' "$_rows" "$_status" $((_cols - ${#_r} + 1)) "$_r"
     else
         printf '\r\033[1;97;48;5;39m%s\033[38;5;250m%*s\033[0m' "$_status" $((_cols - ${#_status} - 1)) "$_r"
     fi
@@ -343,7 +343,8 @@ function _mm_status_filter() {
     local _t0="$2"
     local _progress="$__mm_status_progress"
     local _line _rc _sz _f _d _dw _now _chunk _t1s _done _tenths _status
-    local _buf="" _ret=130 _tick=0 _esc=0 _first=1 _pinned=0 _t0t=0 _ninja_progress=0
+    local _buf="" _ret=130 _tick=0 _resizing=0 _esc=0 _first=1 _pinned=0 _t0t=0
+    local _ninja_progress="" _ninja_offset=0 _ninja_total
     local _mm_trap0="" _mm_trap1=""
     if [ -n "$ZSH_VERSION" ]; then
         _mm_trap0="${functions[TRAPINT]-}"
@@ -442,25 +443,34 @@ function _mm_status_filter() {
                 esac
                 _line="${_line%%__MM_RET_${_mm_key}__*}"
                 _done=1
+                if [[ "$_ret" = 0 && -z "$_line" && $_ninja_offset -gt 0 && "$_ninja_progress" =~ \]\ (Building|Linking)\  ]]; then
+                    _ninja_total="${_ninja_progress#*/}"
+                    _ninja_total="${_ninja_total%%]*}"
+                    [[ "$_ninja_progress" == "[$((10#${_ninja_total} - _ninja_offset))/"* ]] && _line="[$_ninja_total/${_ninja_progress#*/}"
+                fi
                 [ -z "$_line" ] && break
             fi
             if [ $_pinned -eq 1 ]; then
                 if [[ "$_line" =~ ^\[[0-9]+/[0-9]+\]\  ]]; then
-                    if [ $_ninja_progress -eq 1 ]; then
-                        printf '\r\033[2K%s' "$_line"
-                    elif [ $_first -eq 1 ]; then
-                        _first=0
-                        printf '%s' "$_line"
-                    else
-                        printf '\n%s' "$_line"
+                    if [[ "$_line" == "[0/"*"] Re-checking globbed directories..." ]]; then
+                        _ninja_total="${_line#*/}"
+                        _ninja_offset=$((10#${_ninja_total%%]*} - 1))
                     fi
-                    _ninja_progress=1
+                    if [ -z "$_ninja_progress" ]; then
+                        [ $_first -eq 0 ] && printf '\n'
+                        _first=0
+                        printf '\0337\033[r\033[%d;%dH  \033[1;%dr\0338' $((_rows - 1)) "$_cols" $((_rows - 1))
+                        _mm_status_last=""
+                    fi
+                    _ninja_progress="$_line"
+                    printf '\r\033[2K\033[?7l%s\r\033[?7h' "${_ninja_progress:0:_cols}"
                 elif [ $_first -eq 1 ]; then
                     _first=0
                     printf '%s' "$_line"
                 else
-                    printf '\n%s' "$_line"
-                    _ninja_progress=0
+                    [ -n "$_ninja_progress" ] && printf '\0337\033[1;%dr\0338' $((_rows - 1))
+                    printf '\n\033[2K%s' "$_line"
+                    _ninja_progress=""
                 fi
             else
                 printf '\r\033[2K%s\n' "$_line"
@@ -482,20 +492,24 @@ function _mm_status_filter() {
                 printf '\r\033[2K\033[1;33m%s Stopping build (ESC pressed)\033[0m\n' "$_mm_ico_warn"
             fi
             _mm_kill_tree "$_mm_bpid"
+            break
         fi
         _tick=$((_tick + 1))
         if [ $_pinned -eq 1 ] && [ $((_tick % 10)) -eq 0 ]; then
+            _resizing=0
             _sz="$(stty size < /dev/tty 2>/dev/null)"
             if [ -n "$_sz" ] && [ "$_sz" != "$_rows $_cols" ] && [ "${_sz%% *}" -ge 4 ]; then
                 printf '\0337\033[r\0338'
+                _resizing=1
                 _rows="${_sz%% *}"
                 _cols="${_sz##* }"
-                printf '\n\0337\033[1;%dr\0338\033[A' $((_rows - 1))
+                printf '\n\033[J\0337\033[1;%dr\0338\033[A' $((_rows - 1))
+                [ -n "$_ninja_progress" ] && printf '\r\033[2K\033[?7l%s\r\033[?7h' "${_ninja_progress:0:_cols}"
                 _mm_sbar_rows="$_rows"
                 _mm_status_last=""
             fi
         fi
-        _mm_status_draw
+        [ $_resizing -eq 0 ] && _mm_status_draw
     done
     [ $_esc -eq 2 ] && [ -n "$_mm_bpid" ] && _mm_kill_tree "$_mm_bpid"
     _mm_status_end
