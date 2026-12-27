@@ -65,7 +65,10 @@ if(NOT "$ENV{VKIT_PREBUILT_PRIVATE_DIR}" STREQUAL "")
   endif()
   set(_pkg_config "${VKIT_INSTALL_PRIVATE_PREFIX}/lib/pkgconfig")
   if("${CMAKE_INSTALL_PREFIX}" STREQUAL "${VKIT_INSTALL_PRIVATE_PREFIX}")
-    set(CMAKE_INSTALL_PREFIX "$ENV{VKIT_PREBUILT_DIR}" CACHE PATH "Install path" FORCE)
+    set(CMAKE_INSTALL_PREFIX
+        "$ENV{VKIT_PREBUILT_DIR}"
+        CACHE PATH "Install path" FORCE
+    )
   endif()
 endif()
 
@@ -82,7 +85,10 @@ if(NOT DEFINED CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release")
   endif()
 endif()
-set(CMAKE_INSTALL_PREFIX "$ENV{VKIT_PREBUILT_DIR}" CACHE PATH "Install path" FORCE)
+set(CMAKE_INSTALL_PREFIX
+    "$ENV{VKIT_PREBUILT_DIR}"
+    CACHE PATH "Install path" FORCE
+)
 
 if(EXISTS "${CMAKE_INSTALL_PREFIX}/include/boost")
   set(Boost_NO_SYSTEM_PATHS ON)
@@ -91,18 +97,20 @@ endif()
 
 # support prebuilt-private
 if(NOT "$ENV{VKIT_PREBUILT_PRIVATE_DIR}" STREQUAL "")
+  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -I${VKIT_INSTALL_PRIVATE_PREFIX}/include")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -I${VKIT_INSTALL_PRIVATE_PREFIX}/include")
   if(WIN32)
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -I${VKIT_INSTALL_PRIVATE_PREFIX}/include")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -I${VKIT_INSTALL_PRIVATE_PREFIX}/include")
     link_directories("${VKIT_INSTALL_PRIVATE_PREFIX}/lib")
     list(PREPEND CMAKE_PREFIX_PATH "${VKIT_INSTALL_PRIVATE_PREFIX}")
   else()
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -I${VKIT_INSTALL_PRIVATE_PREFIX}/include -L${VKIT_INSTALL_PRIVATE_PREFIX}/lib")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -I${VKIT_INSTALL_PRIVATE_PREFIX}/include -L${VKIT_INSTALL_PRIVATE_PREFIX}/lib")
+    add_link_options("-L${VKIT_INSTALL_PRIVATE_PREFIX}/lib")
   endif()
   list(APPEND CMAKE_FIND_ROOT_PATH "${VKIT_INSTALL_PRIVATE_PREFIX}")
   if(ENABLE_INSTALL_PRIVATE)
-    set(CMAKE_INSTALL_PREFIX "${VKIT_INSTALL_PRIVATE_PREFIX}" CACHE PATH "Install path" FORCE)
+    set(CMAKE_INSTALL_PREFIX
+        "${VKIT_INSTALL_PRIVATE_PREFIX}"
+        CACHE PATH "Install path" FORCE
+    )
   endif()
 endif()
 
@@ -126,7 +134,11 @@ endif()
 if(POLICY CMP0177)
   cmake_policy(SET CMP0177 OLD)
 endif()
-if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER MATCHES "clang" OR CMAKE_CXX_CLANG_TIDY OR CMAKE_ANDROID_NDK)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+   OR CMAKE_CXX_COMPILER MATCHES "clang"
+   OR CMAKE_CXX_CLANG_TIDY
+   OR CMAKE_ANDROID_NDK
+)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-unused-command-line-argument")
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-unused-command-line-argument")
   if(CMAKE_CXX_CLANG_TIDY)
@@ -135,7 +147,11 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER MATCHES "clang" 
 endif()
 
 # ccache
-if(NOT WIN32 AND NOT QNX AND NOT CMAKE_CXX_CLANG_TIDY AND NOT "$ENV{VKIT_DISABLE_CCACHE}" STREQUAL "1")
+if(NOT WIN32
+   AND NOT QNX
+   AND NOT CMAKE_CXX_CLANG_TIDY
+   AND NOT "$ENV{VKIT_DISABLE_CCACHE}" STREQUAL "1"
+)
   if(NOT DEFINED CCACHE_FOUND)
     find_program(CCACHE_FOUND ccache)
   endif()
@@ -148,12 +164,9 @@ endif()
 
 # uninstall
 if(NOT TARGET __uninstall)
-  configure_file(
-    "${CMAKE_CURRENT_LIST_DIR}/uninstall.cmake.in"
-    "${CMAKE_BINARY_DIR}/__uninstall.cmake"
-    @ONLY
-  )
-  add_custom_target(__uninstall
+  configure_file("${CMAKE_CURRENT_LIST_DIR}/uninstall.cmake.in" "${CMAKE_BINARY_DIR}/__uninstall.cmake" @ONLY)
+  add_custom_target(
+    __uninstall
     COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/__uninstall.cmake
     COMMENT "Uninstalling files listed in install_manifest.txt ..."
   )
